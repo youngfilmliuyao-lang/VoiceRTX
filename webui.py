@@ -1,8 +1,17 @@
-import socket,webbrowser,sys,os
-with socket.socket() as sock:
- if sock.connect_ex(("127.0.0.1",7865))==0:
-  webbrowser.open("http://127.0.0.1:7865")
-  sys.exit()
+import socket,webbrowser,sys,os,argparse
+_p=argparse.ArgumentParser(add_help=False)
+_p.add_argument("--host",default=None)
+_p.add_argument("--port",type=int,default=7865)
+_p.add_argument("--share",action="store_true")
+_p.add_argument("--no-browser",action="store_true")
+_args,_=_p.parse_known_args()
+_host=_args.host or ("0.0.0.0" if _args.share else "127.0.0.1")
+_inbrowser=not (_args.share or _args.no_browser)
+if _inbrowser:
+ with socket.socket() as sock:
+  if sock.connect_ex(("127.0.0.1",_args.port))==0:
+   webbrowser.open(f"http://127.0.0.1:{_args.port}")
+   sys.exit()
 from core import *
 import gradio as gr,re
 from dual import Router
@@ -19,7 +28,8 @@ def remove(name):
  return gr.Dropdown(choices=names(),value="EP001" if "EP001" in names() else next(iter(names()),None))
 def status():
  u,m,w=gpu()
- return f"{e.active or '待机'} · RTX 4060 Laptop · GPU {u:g}% · 显存 {m:g} / 8188 MiB · {w:g} W"
+ name,total=gpu_info()
+ return f"{e.active or '待机'} · {name} · GPU {u:g}% · 显存 {m:g} / {total:g} MiB · {w:g} W"
 def generate(name,mode,lang,txt,backend="Auto",speed=1):
  backend="OmniVoice" if lang=="Thai" or backend=="OmniVoice" else "Qwen"
  start=clock()
@@ -64,6 +74,6 @@ with gr.Blocks(title="本地配音室") as app:
   gr.Button("保存为新音色").click(add,[name,a,t],voice,concurrency_id="model")
   gr.Button("删除当前音色").click(remove,voice,voice,js="v=>confirm('确认删除该音色？')?v:''",concurrency_id="model")
 Path("web.pid").write_text(str(os.getpid()))
-app.launch(server_name="127.0.0.1",server_port=7865,share=False,inbrowser=True,allowed_paths=[str(O.resolve())])
+app.launch(server_name=_host,server_port=_args.port,share=_args.share,inbrowser=_inbrowser,allowed_paths=[str(O.resolve())])
 
 

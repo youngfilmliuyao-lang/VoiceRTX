@@ -26,8 +26,28 @@ if not (V/"EP001.wav").exists() and (V/"EP001.txt").exists():
  original=next(Path(".").glob("myvoice_*.wav"),None)
  if original:
   save("EP001",original,(V/"EP001.txt").read_text(encoding="utf8"),.53,7.60)
+def _fnum(s):
+ s=s.strip()
+ return 0.0 if not s or "N/A" in s else float(s)
+_NO_WINDOW={"creationflags":0x08000000} if os.name=="nt" else {}
+_GPU_INFO=None
+def gpu_info():
+ global _GPU_INFO
+ if _GPU_INFO is None:
+  try:
+   out=subprocess.check_output(["nvidia-smi","-i","0","--query-gpu=name,memory.total","--format=csv,noheader,nounits"],**_NO_WINDOW).decode().strip().split(",")
+   _GPU_INFO=(out[0].strip(),_fnum(out[1]))
+  except Exception:
+   if torch.cuda.is_available():
+    _GPU_INFO=(torch.cuda.get_device_name(0),round(torch.cuda.get_device_properties(0).total_memory/2**20))
+   else:
+    _GPU_INFO=("CPU",0.0)
+ return _GPU_INFO
 def gpu():
- return list(map(float,subprocess.check_output(["nvidia-smi","-i","0","--query-gpu=utilization.gpu,memory.used,power.draw","--format=csv,noheader,nounits"],creationflags=0x08000000).decode().strip().replace("[N/A]","0").split(",")))
+ try:
+  return list(map(_fnum,subprocess.check_output(["nvidia-smi","-i","0","--query-gpu=utilization.gpu,memory.used,power.draw","--format=csv,noheader,nounits"],**_NO_WINDOW).decode().strip().split(",")))
+ except Exception:
+  return [0.0,0.0,0.0]
 clock=time.perf_counter
 def sync():
  torch.cuda.synchronize()
@@ -35,20 +55,21 @@ def sync():
 class Engine:
  def __init__(self):
   print("CUDA",torch.cuda.is_available(),torch.__version__,flush=True)
-  assert torch.cuda.is_available() and torch.cuda.is_bf16_supported()
+  assert torch.cuda.is_available(),"CUDA GPU is required"
+  self.dtype=torch.bfloat16 if (torch.cuda.get_device_capability()[0]>=8 and torch.cuda.is_bf16_supported()) else torch.float16
   self.cache={}
   t=sync()
   self.fast="--graph" in sys.argv
   if self.fast:
    sys.path.insert(0,str(Path("graph").resolve()))
    from faster_qwen3_tts import FasterQwen3TTS
-   self.g=FasterQwen3TTS.from_pretrained("models",device="cuda:0",max_seq_len=1024)
+   self.g=FasterQwen3TTS.from_pretrained("models",device="cuda:0",dtype=self.dtype,max_seq_len=1024)
    self.m=self.g.model
   else:
-   self.m=Qwen3TTSModel.from_pretrained("models",device_map="cuda:0",dtype=torch.bfloat16,attn_implementation="sdpa")
+   self.m=Qwen3TTSModel.from_pretrained("models",device_map="cuda:0",dtype=self.dtype,attn_implementation="sdpa")
   self.load=sync()-t
   devices={str(p.device) for p in self.m.model.parameters()}
-  print(devices,self.load,torch.cuda.get_device_name(),flush=True)
+  print(devices,self.load,torch.cuda.get_device_name(),self.dtype,flush=True)
   assert devices=={"cuda:0"}
  @torch.inference_mode()
  def prompt(self,name,mode):

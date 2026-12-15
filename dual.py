@@ -1,6 +1,7 @@
 import subprocess,sys,os,json,atexit,threading,time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
+_NO_WINDOW={"creationflags":0x08000000} if os.name=="nt" else {}
 class Router:
  def __init__(self):
   self.proc=None
@@ -23,9 +24,9 @@ class Router:
    start=time.perf_counter()
    if self.active!=backend or not self.proc or self.proc.poll()!=None:
     self.stop()
-    exe=ROOT/("omni_env" if backend=="OmniVoice" else "env")/"Scripts/python.exe"
+    exe=ROOT/("omni_env" if backend=="OmniVoice" else "env")/("Scripts/python.exe" if os.name=="nt" else "bin/python")
     flags=["--graph"] if "--graph" in sys.argv else []
-    self.proc=subprocess.Popen([str(exe),"-u","worker.py",backend,*flags],cwd=ROOT,env=dict(os.environ,PYTHONUTF8="1"),stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding="utf8",creationflags=0x08000000)
+    self.proc=subprocess.Popen([str(exe),"-u","worker.py",backend,*flags],cwd=ROOT,env=dict(os.environ,PYTHONUTF8="1"),stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding="utf8",**_NO_WINDOW)
     self.active=backend
    self.proc.stdin.write(json.dumps(args)+"\n")
    self.proc.stdin.flush()

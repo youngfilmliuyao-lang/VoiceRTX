@@ -4,6 +4,7 @@ reply=sys.stdout
 sys.stderr=sys.stdout=open("worker.log","a",encoding="utf8",buffering=1)
 os.environ.update(USE_HUB_KERNELS="NO",HF_HUB_OFFLINE="1",TRANSFORMERS_OFFLINE="1",HF_HUB_DISABLE_TELEMETRY="1",GRADIO_ANALYTICS_ENABLED="False")
 import torch,numpy as np,soundfile as sf
+_NO_WINDOW={"creationflags":0x08000000} if os.name=="nt" else {}
 def sync():
  torch.cuda.synchronize()
  return time.perf_counter()
@@ -39,8 +40,11 @@ def run(name,lang,text,mode="icl",seed=None,label=None,speed=1):
  done=threading.Event()
  def monitor():
   while not done.is_set():
-   data=subprocess.check_output(["nvidia-smi","-i","0","--query-gpu=utilization.gpu,memory.used,power.draw","--format=csv,noheader,nounits"],creationflags=0x08000000)
-   samples.append(list(map(float,data.decode().strip().split(","))))
+   try:
+    data=subprocess.check_output(["nvidia-smi","-i","0","--query-gpu=utilization.gpu,memory.used,power.draw","--format=csv,noheader,nounits"],**_NO_WINDOW)
+    samples.append([0.0 if "N/A" in x else float(x) for x in data.decode().strip().split(",")])
+   except Exception:
+    pass
    done.wait(.15)
  if seed!=None:torch.manual_seed(seed)
  th=threading.Thread(target=monitor,daemon=True)
